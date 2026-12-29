@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>FakeFileDetector — كاشف تزوير امتدادات الملفات</title>
+<style>
+  :root {
+    --bg: #0f172a;
+    --card: #1e293b;
+    --border: #334155;
+    --text: #f1f5f9;
+    --muted: #94a3b8;
+    --accent: #38bdf8;
+    --ok: #22c55e;
+    --danger: #ef4444;
+  }
+  * { box-sizing: border-box; font-family: "Segoe UI", Tahoma, Arial, sans-serif; }
+  body {
+    margin: 0;
+    padding: 28px 16px;
+    background: var(--bg);
+    color: var(--text);
+    display: flex;
+    justify-content: center;
+  }
+  .wrap { width: 100%; max-width: 780px; }
+  h1 { margin: 0 0 6px; font-size: 1.8rem; color: var(--accent); }
+  .sub { color: var(--muted); margin: 0 0 22px; font-size: 0.98rem; line-height: 1.6; }
+  .drop {
+    background: var(--card);
+    border: 2px dashed var(--accent);
+    border-radius: 14px;
+    padding: 36px 20px;
+    text-align: center;
+    cursor: pointer;
+    transition: 0.2s;
+  }
+  .drop:hover, .drop.drag { background: #26354d; border-color: #7dd3fc; }
+  .drop input { display: none; }
+  .drop-title { font-size: 1.15rem; font-weight: 700; margin-bottom: 6px; }
+  .drop-hint { color: var(--muted); font-size: 0.9rem; }
+  .actions { display: flex; gap: 10px; margin: 16px 0 22px; flex-wrap: wrap; }
+  button {
+    border: none;
+    border-radius: 10px;
+    padding: 11px 18px;
+    font-size: 0.95rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: 0.15s;
+  }
+  .btn-demo { background: var(--accent); color: #0f172a; }
+  .btn-demo:hover { filter: brightness(1.08); }
+  .btn-clear { background: #334155; color: var(--text); }
+  .results { display: flex; flex-direction: column; gap: 12px; }
+  .item {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-right: 6px solid var(--ok);
+    border-radius: 10px;
+    padding: 14px 16px;
+  }
+  .item.fake {
+    border-right-color: var(--danger);
+    background: rgba(239, 68, 68, 0.1);
+  }
+  .top { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+  .fname { font-weight: 700; font-size: 1.05rem; direction: ltr; }
+  .badge {
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.82rem;
+    font-weight: 700;
+    color: #fff;
+  }
+  .badge.ok { background: var(--ok); }
+  .badge.fake { background: var(--danger); }
+  .meta { font-size: 0.9rem; color: #cbd5e1; line-height: 1.7; }
+  .mono {
+    font-family: ui-monospace, Consolas, monospace;
+    font-size: 0.82rem;
+    direction: ltr;
+    display: inline-block;
+    background: #0f172a;
+    padding: 2px 7px;
+    border-radius: 6px;
+    word-break: break-all;
+    color: #e2e8f0;
+  }
+  .note {
+    margin-top: 26px;
+    font-size: 0.85rem;
+    color: var(--muted);
+    background: rgba(56, 189, 248, 0.08);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    padding: 12px 14px;
+    border-radius: 10px;
+    line-height: 1.6;
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>FakeFileDetector</h1>
+  <p class="sub">
+    أداة تحقيق جنائي رقمي بسيطة بتفحص <strong>البايتات الحقيقية (Magic Bytes)</strong> لأي ملف، بتقارنها بامتداده لكشف التزوير، وبتحسب بصمة <strong>SHA-256</strong> لإثبات سلامة الدليل — كل الفحص يتم محليًا داخل متصفحك بدون رفع ملفاتك لأي سيرفر.
+  </p>
+
+  <label class="drop" id="dropZone">
+    <input type="file" id="fileInput" multiple>
+    <div class="drop-title">اضغط هنا لاختيار ملفات أو اسحبها وأفلتها</div>
+    <div class="drop-hint">يدعم: PNG, JPG, PDF, ZIP/DOCX/XLSX, EXE (MZ), ELF</div>
+  </label>
+
+  <div class="actions">
+    <button class="btn-demo" id="demoBtn">▶ جرّب مثال جاهز (2 حقيقي + 1 مزوّر)</button>
+    <button class="btn-clear" id="clearBtn">مسح النتائج</button>
+  </div>
+
+  <div class="results" id="results"></div>
+
+  <div class="note">
+    <strong>كيف تشتغل؟</strong> تقرأ أول 16 بايت من الملف:
+    صورة PNG تبدأ بـ <span class="mono">89 50 4E 47</span> •
+    ملف PDF يبدأ بـ <span class="mono">25 50 44 46</span> •
+    برنامج EXE (ويندوز) يبدأ بـ <span class="mono">4D 5A (MZ)</span>.
+    إذا كان امتداد الملف مختلفًا عن نوعه الحقيقي، تعلّمه الأداة فورًا كملف <strong>مزوّر</strong>.
+  </div>
+</div>
+
+<script>
+const SIGNATURES = [
+  { bytes: [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A], ext: [".png"], name: "PNG Image" },
+  { bytes: [0xFF, 0xD8, 0xFF], ext: [".jpg", ".jpeg"], name: "JPEG Image" },
+  { bytes: [0x47, 0x49, 0x46, 0x38], ext: [".gif"], name: "GIF Image" },
+  { bytes: [0x25, 0x50, 0x44, 0x46, 0x2D], ext: [".pdf"], name: "PDF Document" },
+  { bytes: [0x50, 0x4B, 0x03, 0x04], ext: [".zip", ".docx", ".xlsx", ".pptx", ".jar"], name: "ZIP / Office Archive" },
+  { bytes: [0x4D, 0x5A], ext: [".exe", ".dll", ".sys", ".scr"], name: "Windows Executable (EXE/PE)" },
+  { bytes: [0x7F, 0x45, 0x4C, 0x46], ext: [".elf", ".so", ".bin", ""], name: "Linux Executable (ELF)" },
+];
+
+function startsWithBytes(header, sig) {
+  if (header.length < sig.length) return false;
+  return sig.every((b, i) => header[i] === b);
+}
+
+function getExtension(name) {
+  const idx = name.lastIndexOf(".");
+  return idx >= 0 ? name.slice(idx).toLowerCase() : "";
+}
+
+function toHex(bytes) {
+  return Array.from(bytes.slice(0, 8))
+    .map(b => b.toString(16).toUpperCase().padStart(2, "0"))
+    .join(" ");
+}
+
+async function sha256Hex(buffer) {
+  const hashBuffer = await crypto.subtle.digest("SHA-256", buffer);
+  return Array.from(new Uint8Array(hashBuffer))
+    .map(b => b.toString(16).padStart(2, "0"))
+    .join("");
+}
+
+function detectSignature(header) {
+  for (const sig of SIGNATURES) {
+    if (startsWithBytes(header, sig.bytes)) return sig;
+  }
+  return null;
+}
+
+const resultsEl = document.getElementById("results");
+
+async function analyzeBuffer(name, buffer) {
+  const bytes = new Uint8Array(buffer);
+  const ext = getExtension(name);
+  const match = detectSignature(bytes);
+  const isSpoofed = match !== null && !match.ext.includes(ext);
+  const realType = match ? match.name : "Unknown / Plain Text";
+  const hash = await sha256Hex(buffer);
+
+  const card = document.createElement("div");
+  card.className = "item" + (isSpoofed ? " fake" : "");
+  card.innerHTML = `
+    <div class="top">
+      <div class="fname">${escapeHtml(name)}</div>
+      <span class="badge ${isSpoofed ? "fake" : "ok"}">
+        ${isSpoofed ? "🚨 مزوّر / FAKE SPOOFED" : "✔ سليم / OK"}
+      </span>
+    </div>
+    <div class="meta">
+      <div>الامتداد: <span class="mono">${escapeHtml(ext || "(بدون)")}</span> &nbsp;|&nbsp; النوع الحقيقي: <strong>${escapeHtml(realType)}</strong></div>
+      <div>أول بايتات (Magic Bytes): <span class="mono">${toHex(bytes)}</span></div>
+      <div>SHA-256: <span class="mono">${hash}</span></div>
+    </div>
+  `;
+  resultsEl.prepend(card);
+}
+
+function escapeHtml(s) {
+  return String(s).replace(/[&<>"']/g, c => ({
+    "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;"
+  }[c]));
+}
+
+async function handleFiles(fileList) {
+  for (const file of fileList) {
+    const buffer = await file.arrayBuffer();
+    await analyzeBuffer(file.name, buffer);
+  }
+}
+
+document.getElementById("fileInput").addEventListener("change", e => handleFiles(e.target.files));
+
+const dropZone = document.getElementById("dropZone");
+dropZone.addEventListener("dragover", e => { e.preventDefault(); dropZone.classList.add("drag"); });
+dropZone.addEventListener("dragleave", () => dropZone.classList.remove("drag"));
+dropZone.addEventListener("drop", e => {
+  e.preventDefault();
+  dropZone.classList.remove("drag");
+  handleFiles(e.dataTransfer.files);
+});
+
+document.getElementById("clearBtn").addEventListener("click", () => { resultsEl.innerHTML = ""; });
+
+document.getElementById("demoBtn").addEventListener("click", async () => {
+  const enc = new TextEncoder();
+  const demos = [
+    { name: "report.pdf", data: enc.encode("%PDF-1.7\nSafe demo PDF.") },
+    { name: "logo.png", data: new Uint8Array([0x89,0x50,0x4E,0x47,0x0D,0x0A,0x1A,0x0A,0x00,0x00,0x00,0x0D]) },
+    { name: "photo.jpg", data: enc.encode("MZ\x90\x00Safe simulation of an EXE disguised as JPG.") },
+  ];
+  for (const d of demos) {
+    await analyzeBuffer(d.name, d.data.buffer);
+  }
+});
+</script>
+</body>
+</html>
